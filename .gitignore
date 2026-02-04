@@ -1,0 +1,79 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Python
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.Python
+dist/
+build/
+*.pyc
+*.pyo
+*.pyd
+
+# Node.js / React
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-debug.log*
+
+# Frontend build
+frontend/dist/
+frontend/build/
+frontend/.vite/
+
+# Vector database
+chroma_db/
+*.index
+
+# Embedding cache
+embedding_cache/
+
+# Analytics data
+analytics_data.json
+analytics_*.json
+
+# Workspaces data (optional - comment out if you want to push)
+workspaces.json
+
+# Chat history
+chat_history_*.json
+
+# Uploaded documents (optional - comment out if you want to push)
+documents/*.pdf
+documents/*.txt
+documents/*.docx
+documents/*.pptx
+documents/*.html
+documents/*.md
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# OS
+Thumbs.db
+*.log
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/

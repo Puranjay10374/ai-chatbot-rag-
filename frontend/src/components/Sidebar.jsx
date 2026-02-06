@@ -1,13 +1,19 @@
 import { useState } from 'react';
-import { Plus, Folder, Trash2, Edit2, Check, X, RefreshCw } from 'lucide-react';
 import { deleteWorkspace, renameWorkspace } from '../services/api';
-import '../styles/Sidebar.css';
 
-function Sidebar({ workspaces, currentWorkspace, onSwitchWorkspace, onCreateWorkspace, onRefreshWorkspaces }) {
+function Sidebar({ 
+  workspaces, 
+  currentWorkspace, 
+  documents,
+  onSwitchWorkspace, 
+  onCreateWorkspace, 
+  onRefreshWorkspaces,
+  onShowUpload,
+  onShowUrlInput 
+}) {
   const [isCreating, setIsCreating] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
-  const [editingWorkspace, setEditingWorkspace] = useState(null);
-  const [editName, setEditName] = useState('');
+  const [expandedWorkspaces, setExpandedWorkspaces] = useState([currentWorkspace]);
 
   const handleCreate = () => {
     if (newWorkspaceName.trim()) {
@@ -15,6 +21,14 @@ function Sidebar({ workspaces, currentWorkspace, onSwitchWorkspace, onCreateWork
       setNewWorkspaceName('');
       setIsCreating(false);
     }
+  };
+
+  const toggleWorkspace = (workspace) => {
+    setExpandedWorkspaces(prev =>
+      prev.includes(workspace)
+        ? prev.filter(w => w !== workspace)
+        : [...prev, workspace]
+    );
   };
 
   const handleDelete = async (workspace, e) => {
@@ -29,139 +43,134 @@ function Sidebar({ workspaces, currentWorkspace, onSwitchWorkspace, onCreateWork
     }
   };
 
-  const handleRename = async (oldName) => {
-    if (editName.trim() && editName !== oldName) {
-      try {
-        await renameWorkspace(oldName, editName.trim());
-        onRefreshWorkspaces();
-        setEditingWorkspace(null);
-      } catch (error) {
-        alert('Failed to rename workspace');
-      }
-    } else {
-      setEditingWorkspace(null);
-    }
-  };
-
-  const startEdit = (workspace, e) => {
-    e.stopPropagation();
-    setEditingWorkspace(workspace);
-    setEditName(workspace);
-  };
-
   return (
-    <div className="sidebar">
-      <div className="sidebar-header">
-        <h2>🎓 AI Study Assistant</h2>
-        <button 
-          className="refresh-btn"
-          onClick={onRefreshWorkspaces}
-          title="Refresh workspaces"
-        >
-          <RefreshCw size={16} />
-        </button>
-      </div>
-
-      <div className="sidebar-section">
-        <div className="section-header">
-          <span>Workspaces</span>
-          <button 
-            className="icon-btn"
-            onClick={() => setIsCreating(true)}
-            title="New workspace"
-          >
-            <Plus size={18} />
-          </button>
+    <aside className="w-72 bg-sidebar-dark border-r border-white/5 flex flex-col justify-between shrink-0 h-full">
+      {/* Sidebar Top */}
+      <div className="flex flex-col p-4 gap-6">
+        {/* Logo */}
+        <div className="flex items-center gap-3 px-2">
+          <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center text-white">
+            <span className="material-symbols-outlined fill">school</span>
+          </div>
+          <h1 className="text-white text-lg font-semibold tracking-tight">Study AI</h1>
         </div>
 
-        {isCreating && (
-          <div className="workspace-input">
-            <input
-              type="text"
-              placeholder="Workspace name..."
-              value={newWorkspaceName}
-              onChange={(e) => setNewWorkspaceName(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleCreate()}
-              autoFocus
-            />
-            <button onClick={handleCreate} className="icon-btn success">
-              <Check size={16} />
-            </button>
+        {/* Workspaces Section */}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between px-3 py-2">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Workspaces</p>
             <button 
-              onClick={() => {
-                setIsCreating(false);
-                setNewWorkspaceName('');
-              }}
-              className="icon-btn danger"
+              onClick={() => setIsCreating(true)}
+              className="text-slate-500 hover:text-white transition-colors"
             >
-              <X size={16} />
+              <span className="material-symbols-outlined text-[18px]">add</span>
             </button>
           </div>
-        )}
 
-        <div className="workspace-list">
-          {workspaces.map(workspace => (
-            <div
-              key={workspace}
-              className={`workspace-item ${workspace === currentWorkspace ? 'active' : ''}`}
-              onClick={() => onSwitchWorkspace(workspace)}
-            >
-              {editingWorkspace === workspace ? (
-                <div className="workspace-input" onClick={(e) => e.stopPropagation()}>
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    onKeyPress={(e) => e.key === 'Enter' && handleRename(workspace)}
-                    autoFocus
-                  />
-                  <button 
-                    onClick={() => handleRename(workspace)}
-                    className="icon-btn success"
-                  >
-                    <Check size={14} />
-                  </button>
-                  <button 
-                    onClick={() => setEditingWorkspace(null)}
-                    className="icon-btn danger"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <Folder size={16} />
-                  <span className="workspace-name">{workspace}</span>
-                  <div className="workspace-actions">
-                    <button
-                      onClick={(e) => startEdit(workspace, e)}
-                      className="icon-btn"
-                      title="Rename"
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      onClick={(e) => handleDelete(workspace, e)}
-                      className="icon-btn danger"
-                      title="Delete"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </>
-              )}
+          {/* New Workspace Input */}
+          {isCreating && (
+            <div className="flex gap-2 px-3">
+              <input
+                type="text"
+                placeholder="Workspace name..."
+                value={newWorkspaceName}
+                onChange={(e) => setNewWorkspaceName(e.target.value)}
+                onKeyPress={(e) => e.key === 'Enter' && handleCreate()}
+                className="flex-1 bg-surface-dark border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-primary/50"
+                autoFocus
+              />
+              <button 
+                onClick={handleCreate}
+                className="p-2 bg-primary hover:bg-primary/90 text-white rounded-lg"
+              >
+                <span className="material-symbols-outlined text-[18px]">check</span>
+              </button>
+              <button 
+                onClick={() => setIsCreating(false)}
+                className="p-2 text-slate-400 hover:text-white"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
             </div>
-          ))}
+          )}
+
+          {/* Workspaces List */}
+          <div className="flex flex-col gap-1">
+            {workspaces.map((workspace) => {
+              const isExpanded = expandedWorkspaces.includes(workspace);
+              const workspaceDocs = documents[workspace] || [];
+              const isActive = workspace === currentWorkspace;
+
+              return (
+                <details key={workspace} className="group" open={isExpanded}>
+                  <summary 
+                    className={`flex cursor-pointer items-center justify-between px-3 py-2 rounded-lg transition-colors list-none ${
+                      isActive ? 'bg-surface-dark/50' : 'hover:bg-surface-dark'
+                    }`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toggleWorkspace(workspace);
+                      onSwitchWorkspace(workspace);
+                    }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className={`material-symbols-outlined fill text-[20px] ${
+                        isActive ? 'text-primary' : 'text-slate-500'
+                      }`}>folder</span>
+                      <span className={`text-sm font-medium ${
+                        isActive ? 'text-white' : 'text-slate-300'
+                      }`}>{workspace}</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={(e) => handleDelete(workspace, e)}
+                        className="p-1 text-slate-500 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">delete</span>
+                      </button>
+                      <span className="material-symbols-outlined text-slate-500 group-open:rotate-180 transition-transform text-[18px]">
+                        expand_more
+                      </span>
+                    </div>
+                  </summary>
+                  {workspaceDocs.length > 0 && (
+                    <div className="pl-9 pr-2 py-2 flex flex-col gap-1">
+                      {workspaceDocs.slice(0, 5).map((doc, idx) => (
+                        <div
+                          key={idx}
+                          className="block px-3 py-1.5 rounded-md text-sm text-slate-400 hover:text-white hover:bg-white/5 transition-colors truncate"
+                          title={doc}
+                        >
+                          {doc}
+                        </div>
+                      ))}
+                      {workspaceDocs.length > 5 && (
+                        <div className="px-3 py-1.5 text-xs text-slate-500">
+                          +{workspaceDocs.length - 5} more
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </details>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      <div className="sidebar-footer">
-        <div className="status-indicator">
-          <span className="status-dot"></span>
-          <span>Backend Connected</span>
+      {/* Sidebar Footer */}
+      <div className="p-4 border-t border-white/5">
+        <div className="flex items-center gap-3 px-3 py-3">
+          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500 to-purple-500 flex items-center justify-center text-xs font-bold text-white">
+            AI
+          </div>
+          <div className="flex flex-col">
+            <span className="text-sm font-medium text-white">Study Assistant</span>
+            <span className="text-xs text-slate-500">Pro Plan</span>
+          </div>
         </div>
       </div>
-    </div>
+    </aside>
   );
 }
 

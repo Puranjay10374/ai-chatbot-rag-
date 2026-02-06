@@ -89,13 +89,14 @@ class ContextFormatter:
     """Format documents and chat history for prompts."""
     
     @staticmethod
-    def format_documents(documents: List[Document], include_metadata: bool = True) -> str:
+    def format_documents(documents: List[Document], include_metadata: bool = True, max_length: int = 3000) -> str:
         """
-        Format documents into a readable context string.
+        Format documents into a readable context string with deduplication.
         
         Args:
             documents: List of retrieved documents
             include_metadata: Whether to include source and page information
+            max_length: Maximum total context length (truncate if needed)
             
         Returns:
             Formatted context string
@@ -103,22 +104,46 @@ class ContextFormatter:
         if not documents:
             return "No relevant information found in your notes."
         
+        # Deduplicate similar content
+        unique_docs = []
+        seen_content = set()
+        
+        for doc in documents:
+            # Use first 100 chars as fingerprint
+            fingerprint = doc.page_content[:100].strip()
+            if fingerprint not in seen_content:
+                seen_content.add(fingerprint)
+                unique_docs.append(doc)
+        
         context_parts = []
-        for i, doc in enumerate(documents, 1):
+        total_length = 0
+        
+        for i, doc in enumerate(unique_docs, 1):
+            # Stop if we exceed max_length
+            if total_length >= max_length:
+                break
+                
             if include_metadata:
                 # Include source metadata if available
                 source = doc.metadata.get('source', 'Unknown')
                 page = doc.metadata.get('page', '')
                 
-                source_info = f"[Source: {os.path.basename(source)}"
+                source_info = f"[Source {i}: {os.path.basename(source)}"
                 if page:
-                    source_info += f", Page: {page + 1}"
+                    source_info += f", Page {page + 1}"
                 source_info += "]"
                 
-                context_parts.append(f"{source_info}\n{doc.page_content}")
+                chunk = f"{source_info}\n{doc.page_content}"
             else:
                 # Just the content
-                context_parts.append(doc.page_content)
+                chunk = doc.page_content
+            
+            # Check if adding this would exceed limit
+            if total_length + len(chunk) > max_length and context_parts:
+                break
+                
+            context_parts.append(chunk)
+            total_length += len(chunk)
         
         return "\n\n---\n\n".join(context_parts)
     

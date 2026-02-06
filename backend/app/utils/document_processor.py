@@ -41,7 +41,17 @@ class DocumentProcessor:
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
             length_function=len,
-            separators=["\n\n", "\n", " ", ""]
+            # Better separators for semantic chunking
+            separators=[
+                "\n\n\n",  # Multiple newlines (major sections)
+                "\n\n",    # Paragraphs
+                "\n",      # Lines
+                ". ",      # Sentences
+                ", ",      # Clauses
+                " ",       # Words
+                ""
+            ],
+            is_separator_regex=False
         )
         
         # Initialize OCR processor if enabled

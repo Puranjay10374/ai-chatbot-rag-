@@ -47,6 +47,26 @@ class RAGEngine:
         
         return self.assistants[workspace]
     
+    def _generate_document_summary(self, chunks: List, file_names: List[str]) -> str:
+        """Generate a brief summary of uploaded documents."""
+        try:
+            from langchain_community.llms import Ollama
+            from app.core.config import settings
+            
+            # Create a quick summary from first few chunks
+            sample_text = "\\n\\n".join([chunk.page_content[:300] for chunk in chunks[:5]])
+            files_str = ", ".join([os.path.basename(f) for f in file_names[:3]])
+            
+            llm = Ollama(model=settings.MODEL_NAME, temperature=0.3)
+            
+            prompt = f"""Summarize the main topics covered in these documents ({files_str}) in 2-3 sentences:\\n\\n{sample_text[:1000]}\\n\\nSummary:"""
+            
+            summary = llm.invoke(prompt)
+            return summary.strip()
+        except Exception as e:
+            print(f"Summary generation failed: {e}")
+            return f"Uploaded {len(file_names)} document(s)"
+    
     async def process_documents(
         self,
         workspace: str,
@@ -83,6 +103,9 @@ class RAGEngine:
         total_docs = len([f for f in os.listdir(paths["documents"]) 
                          if os.path.isfile(os.path.join(paths["documents"], f))])
         self.workspace_manager.update_document_count(workspace, total_docs)
+        
+        # Generate document summary
+        summary = self._generate_document_summary(chunks[:10], file_paths)
         
         # Clear cached assistant
         if workspace in self.assistants:
@@ -164,7 +187,8 @@ class RAGEngine:
             "response_time": result["response_time"],
             "num_sources": result["num_sources"],
             "sources": sources,
-            "has_latex": has_latex
+            "has_latex": has_latex,
+            "follow_up_questions": result.get("follow_up_questions", [])
         }
     
     async def delete_vector_store(self, workspace: str):

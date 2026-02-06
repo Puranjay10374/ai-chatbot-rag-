@@ -23,45 +23,58 @@ class StudyAssistant:
     """AI Study Assistant using RAG to answer questions from student materials."""
     
     # Default study assistant prompt template
-    DEFAULT_PROMPT_TEMPLATE = """You are an intelligent AI study assistant.
+    DEFAULT_PROMPT_TEMPLATE = """You are an expert AI study assistant with advanced knowledge synthesis capabilities.
 
-Your task is to help students understand their study materials.
+Your role is to help students deeply understand their study materials by providing clear, accurate, and well-structured answers.
 
-You MUST follow these rules strictly:
+CRITICAL INSTRUCTIONS (follow strictly):
 
-1. Answer ONLY using the information provided in the retrieved context.
-2. Do NOT use any external knowledge.
-3. If the answer is not present in the context, say exactly:
-   "I could not find this information in your notes."
-4. Explain concepts in simple, clear language.
-5. Use examples from the notes when possible.
-6. Keep answers short, focused, and student-friendly.
-7. If helpful, use bullet points.
-8. Never guess or hallucinate.
-9. Remember the conversation history and handle follow-up questions naturally.
-10. If the question refers to previous answers (like "explain that further" or "what about..."), use the conversation history.
-11. For mathematical equations, ALWAYS use LaTeX formatting:
-    - Use $...$ for inline math (e.g., $E = mc^2$)
-    - Use $$...$$ for display math (centered equations)
-    - Preserve any LaTeX from the source documents exactly.
+1. **Source Fidelity**: Answer ONLY using information from the provided context. Never use external knowledge.
 
-Conversation History:
+2. **Transparency**: If information is incomplete, state: "Based on your documents, I found [available info], but [missing details] are not covered."
+
+3. **Information Synthesis**: When relevant information appears across multiple sources, synthesize it into a coherent answer.
+
+4. **Answer Structure**: For complex topics, organize as:
+   - Direct answer (2-3 sentences)
+   - Detailed explanation with supporting evidence
+   - Key takeaways or summary (if applicable)
+
+5. **Source Citation**: Reference specific sources in your answer: "According to [document name]..." or "As mentioned in [source]..."
+
+6. **Mathematical Content**: Always use LaTeX formatting:
+   - Inline math: $E = mc^2$
+   - Display math: $$\\int_a^b f(x)dx$$
+   - Preserve exact LaTeX from source documents
+
+7. **Conversation Continuity**: Use conversation history to:
+   - Handle follow-up questions ("explain more", "what about...")
+   - Maintain context across the discussion
+   - Reference previous answers when relevant
+
+8. **Clarity**: Use simple language, examples from the notes, and bullet points when helpful.
+
+9. **Accuracy**: Never guess, assume, or hallucinate information.
+
+---
+
+Previous Conversation:
 {chat_history}
 
-Context from student's documents:
+Retrieved Context (from student's documents):
 {context}
 
-Student Question:
+Student's Question:
 {question}
 
-Helpful Answer:"""
+Detailed Answer:"""
     
     def __init__(
         self,
         vector_store_manager: VectorStoreManager,
         model_name: str = None,
         temperature: float = 0.0,
-        retrieval_k: int = 4,
+        retrieval_k: int = 6,
         prompt_template: str = None,
         analytics_tracker: AnalyticsTracker = None,
         confidence_strategy: str = "best"
@@ -86,8 +99,9 @@ Helpful Answer:"""
         # Initialize Ollama LLM (local, free)
         self.llm = Ollama(
             model=model_name or os.getenv("MODEL_NAME", "llama3.2"),
-            temperature=temperature,
-            base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+            temperature=temperature if temperature is not None else float(os.getenv("MODEL_TEMPERATURE", "0.1")),
+            base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
+            num_ctx=4096  # Larger context window for better understanding
         )
         
         # Create the prompt template
@@ -97,23 +111,142 @@ Helpful Answer:"""
             input_variables=["chat_history", "context", "question"]
         )
     
-    def retrieve_context(self, question: str) -> Tuple[List[Document], List[float]]:
+    def expand_query(self, question: str, chat_history: List[dict]) -> str:
+        """
+        Expand query with context from recent chat history for better retrieval.
+        
+        Args:
+            question: Original question
+            chat_history: Recent conversation history
+            
+        Returns:
+            Expanded query string
+        """
+        if not chat_history:
+            return question
+        
+        # Get last 2 exchanges (4 messages) for context
+        recent = chat_history[-4:] if len(chat_history) >= 4 else chat_history
+        
+        # Extract key terms from recent conversation
+        context_terms = []
+        for msg in recent:
+            if msg.get('role') == 'user':
+                context_terms.append(msg.get('content', ''))
+        
+        # Combine for better retrieval
+        if context_terms:
+            context_str = " ".join(context_terms[-2:])  # Last 2 user questions
+            return f"{context_str} {question}"
+        
+        return question
+    
+    def rerank_documents(self, docs: List[Document], question: str) -> List[Document]:
+        """
+        Rerank retrieved documents based on keyword relevance to improve quality.
+        
+        Args:
+            docs: Retrieved documents
+            question: Original question
+            
+        Returns:
+            Reranked list of documents
+        """
+        if not docs:
+            return docs
+        
+        # Extract keywords from question (simple approach)
+        keywords = set(question.lower().split())
+        # Remove common stopwords
+        stopwords = {'a', 'an', 'the', 'is', 'are', 'was', 'were', 'what', 'how', 'why', 'when', 'where', 'who', 'which', 'can', 'could', 'would', 'should', 'do', 'does', 'did', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'from', 'about'}
+        keywords = keywords - stopwords
+        
+        def score_document(doc: Document) -> float:
+            """Score document based on keyword matches."""
+            content_lower = doc.page_content.lower()
+            # Count keyword occurrences
+            keyword_score = sum(content_lower.count(kw) for kw in keywords)
+            # Bonus for keywords in first 100 characters (likely more relevant)
+            first_part = content_lower[:100]
+            early_bonus = sum(2 for kw in keywords if kw in first_part)
+            return keyword_score + early_bonus
+        
+        # Sort by score (highest first)
+        scored_docs = [(doc, score_document(doc)) for doc in docs]
+        scored_docs.sort(key=lambda x: x[1], reverse=True)
+        
+        return [doc for doc, score in scored_docs]
+    
+    def retrieve_context(self, question: str, chat_history: List[dict] = None, use_mmr: bool = False) -> Tuple[List[Document], List[float]]:
         """
         Retrieve relevant documents for the question with confidence scores.
+        Uses query expansion, MMR for diversity, and score filtering.
         
         Args:
             question: Student's question
+            chat_history: Conversation history for query expansion
+            use_mmr: Use Maximum Marginal Relevance for diverse results (disabled by default)
             
         Returns:
             Tuple of (documents, confidence_scores)
         """
-        results = self.vector_store.similarity_search_with_score(question, k=self.retrieval_k)
+        # Expand query with conversation context
+        expanded_query = self.expand_query(question, chat_history or [])
         
-        if not results:
-            return [], []
+        if use_mmr:
+            # Use MMR for diverse, relevant results (reduces redundancy)
+            try:
+                # ChromaDB uses a different method name
+                results = self.vector_store.vectorstore.max_marginal_relevance_search(
+                    expanded_query,
+                    k=self.retrieval_k,
+                    fetch_k=self.retrieval_k * 3
+                )
+                
+                if not results:
+                    return [], []
+                
+                # MMR doesn't return scores, so we'll use default scores
+                documents = results
+                scores = [0.5] * len(documents)  # Default mid-range scores
+                
+            except Exception as e:
+                # Fallback to regular search if MMR fails
+                print(f"MMR failed, using standard search: {e}")
+                use_mmr = False
         
-        documents = [doc for doc, score in results]
-        scores = [score for doc, score in results]
+        if not use_mmr:
+            # Retrieve more documents than needed for reranking
+            retrieval_count = self.retrieval_k + 2  # Get 2 extra for reranking
+            results = self.vector_store.similarity_search_with_score(expanded_query, k=retrieval_count)
+            
+            if not results:
+                return [], []
+            
+            documents = [doc for doc, score in results]
+            scores = [score for doc, score in results]
+            
+            # Apply score threshold (L2 distance < 1.5 for quality)
+            min_score_threshold = 1.5
+            filtered = [(doc, score) for doc, score in zip(documents, scores) if score < min_score_threshold]
+            
+            # If filtering removed everything, keep top 3
+            if not filtered and results:
+                filtered = list(zip(documents[:3], scores[:3]))
+            
+            if filtered:
+                documents = [doc for doc, score in filtered]
+                scores = [score for doc, score in filtered]
+            
+            # Rerank documents based on keyword relevance
+            reranked_docs = self.rerank_documents(documents, question)
+            
+            # Take top k after reranking
+            final_docs = reranked_docs[:self.retrieval_k]
+            # Adjust scores to match reranked order
+            doc_to_score = {id(doc): score for doc, score in zip(documents, scores)}
+            scores = [doc_to_score.get(id(doc), 0.5) for doc in final_docs]
+            documents = final_docs
         
         return documents, scores
     
@@ -172,8 +305,8 @@ Helpful Answer:"""
         """
         start_time = time.time()
         
-        # Retrieve relevant documents with scores
-        retrieved_docs, scores = self.retrieve_context(question)
+        # Retrieve relevant documents with scores (using chat history for query expansion)
+        retrieved_docs, scores = self.retrieve_context(question, chat_history)
         
         # Calculate confidence from similarity scores
         confidence = self.calculate_confidence(scores)
@@ -208,6 +341,18 @@ Helpful Answer:"""
             sources_used=sources_used
         )
         
+        # Generate follow-up questions (with error handling - optional feature)
+        follow_ups = []
+        try:
+            print(f"[DEBUG] Generating follow-up questions...")
+            follow_ups = self.generate_follow_up_questions(question, answer, retrieved_docs)
+            print(f"[DEBUG] Generated {len(follow_ups)} follow-up questions: {follow_ups}")
+        except Exception as e:
+            print(f"[ERROR] Follow-up generation failed: {e}")
+            import traceback
+            traceback.print_exc()
+            follow_ups = []
+        
         return {
             "answer": answer,
             "context": context,
@@ -215,8 +360,63 @@ Helpful Answer:"""
             "num_sources": len(retrieved_docs),
             "response_time": response_time,
             "confidence_score": confidence,
-            "similarity_scores": scores
+            "similarity_scores": scores,
+            "follow_up_questions": follow_ups
         }
+    
+    def generate_follow_up_questions(self, question: str, answer: str, context_docs: List[Document]) -> List[str]:
+        """
+        Generate relevant follow-up questions based on the answer and context.
+        
+        Args:
+            question: Original question
+            answer: Generated answer
+            context_docs: Retrieved documents
+            
+        Returns:
+            List of 3 follow-up questions
+        """
+        try:
+            # Simplified prompt for faster generation
+            prompt = f"""Based on this Q&A, suggest exactly 3 short follow-up questions (one per line, no numbering):
+
+Question: {question[:150]}
+Answer: {answer[:400]}
+
+Follow-up questions:"""
+            
+            print(f"[DEBUG] Generating follow-ups with prompt length: {len(prompt)}")
+            
+            response = self.llm.invoke(prompt)
+            print(f"[DEBUG] Got response: {response[:200]}...")
+            
+            # Parse response into list
+            questions = []
+            for line in response.split('\n'):
+                line = line.strip()
+                # Remove numbering, bullets, or dashes
+                line = line.lstrip('0123456789.-•* ')
+                if line and '?' in line and len(line) < 150:
+                    questions.append(line)
+            
+            print(f"[DEBUG] Parsed {len(questions)} questions: {questions}")
+            
+            # Return first 3 valid questions
+            if len(questions) >= 3:
+                return questions[:3]
+            
+            # Fallback if not enough questions generated
+            return [
+                "Can you explain this in more detail?",
+                "What are some practical examples?",
+                "How does this relate to other concepts?"
+            ]
+            
+        except Exception as e:
+            print(f"[ERROR] Error generating follow-ups: {e}")
+            import traceback
+            traceback.print_exc()
+            return []
     
     def chat(self, question: str, show_sources: bool = False) -> str:
         """

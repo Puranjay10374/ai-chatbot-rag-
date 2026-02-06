@@ -32,10 +32,20 @@ class VectorStoreManager:
         os.makedirs(cache_directory, exist_ok=True)
         
         # Use free local HuggingFace embeddings (no API key needed)
+        # Auto-detect GPU for faster embedding generation
+        import torch
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        
         self.embeddings = HuggingFaceEmbeddings(
             model_name="sentence-transformers/all-MiniLM-L6-v2",
-            model_kwargs={'device': 'cpu'}
+            model_kwargs={'device': device}
         )
+        
+        if device == 'cuda':
+            print(f"🚀 Using GPU for embeddings (faster processing)")
+        else:
+            print(f"💻 Using CPU for embeddings")
+        
         self.vectorstore: Optional[Chroma] = None
     
     def _get_document_hash(self, doc: Document) -> str:

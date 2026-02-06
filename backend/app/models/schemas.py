@@ -80,11 +80,17 @@ class ChatResponse(BaseModel):
     num_sources: int
     sources: Optional[List[SourceDocument]] = None
     has_latex: bool = False
+    follow_up_questions: Optional[List[str]] = None
+    document_summary: Optional[str] = None
 
 
 class ChatHistoryResponse(BaseModel):
     workspace: str
     messages: List[ChatMessage]
+
+
+class SaveChatHistoryRequest(BaseModel):
+    history: List[ChatMessage]
 
 
 # Analytics schemas

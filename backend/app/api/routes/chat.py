@@ -3,10 +3,12 @@ Chat Routes
 """
 
 from fastapi import APIRouter, HTTPException, Depends
+from fastapi.responses import Response
 from typing import List
-from app.models.schemas import ChatRequest, ChatResponse, ChatHistoryResponse, ChatMessage
+from app.models.schemas import ChatRequest, ChatResponse, ChatHistoryResponse, ChatMessage, SaveChatHistoryRequest
 from app.api.dependencies import get_workspace_manager, get_rag_engine
 import os
+from datetime import datetime
 
 router = APIRouter()
 
@@ -67,13 +69,13 @@ async def get_chat_history(
 @router.post("/history/{workspace_name}")
 async def save_chat_history(
     workspace_name: str,
-    messages: List[ChatMessage],
+    request: SaveChatHistoryRequest,
     ws_manager=Depends(get_workspace_manager)
 ):
     """Save chat history for a workspace."""
     
     # Convert to dicts
-    history = [msg.dict() for msg in messages]
+    history = [msg.dict() for msg in request.history]
     
     success = ws_manager.save_chat_history(workspace_name, history)
     
@@ -81,3 +83,41 @@ async def save_chat_history(
         raise HTTPException(status_code=404, detail=f"Workspace '{workspace_name}' not found")
     
     return {"success": True, "message": "Chat history saved"}
+
+
+@router.get("/export/{workspace_name}")
+async def export_chat_history(
+    workspace_name: str,
+    ws_manager=Depends(get_workspace_manager)
+):
+    """Export chat history as Markdown file."""
+    
+    chat_history = ws_manager.load_chat_history(workspace_name)
+    
+    if not chat_history:
+        raise HTTPException(status_code=404, detail="No chat history found")
+    
+    # Generate Markdown content
+    markdown_content = f"# Chat History: {workspace_name}\n\n"
+    markdown_content += f"Exported on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+    markdown_content += "---\n\n"
+    
+    for msg in chat_history:
+        role = "**You:**" if msg.get('role') == 'user' else "**AI Assistant:**"
+        content = msg.get('content', '')
+        timestamp = msg.get('timestamp', '')
+        
+        if timestamp:
+            time_str = datetime.fromisoformat(timestamp.replace('Z', '+00:00')).strftime('%H:%M:%S')
+            markdown_content += f"{role} *({time_str})*\n\n{content}\n\n---\n\n"
+        else:
+            markdown_content += f"{role}\n\n{content}\n\n---\n\n"
+    
+    # Return as downloadable file
+    return Response(
+        content=markdown_content,
+        media_type="text/markdown",
+        headers={
+            "Content-Disposition": f"attachment; filename=chat_export_{workspace_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+        }
+    )

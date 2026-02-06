@@ -1,57 +1,47 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000';
+const API_BASE_URL = 'http://localhost:8000/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
 });
 
 // Workspaces
-export const getWorkspaces = () => api.get('/api/workspaces');
-export const createWorkspace = (name) => api.post('/api/workspaces', { name });
-export const deleteWorkspace = (workspace) => api.delete(`/api/workspaces/${workspace}`);
+export const getWorkspaces = () => api.get('/workspaces/');
+export const createWorkspace = (name, description = '') => 
+  api.post('/workspaces/', { name, description });
+export const deleteWorkspace = (name) => api.delete(`/workspaces/${name}`);
 export const renameWorkspace = (oldName, newName) => 
-  api.put(`/api/workspaces/${oldName}`, { new_name: newName });
+  api.put(`/workspaces/${oldName}/rename`, { new_name: newName });
 
 // Documents
-export const uploadDocuments = (workspace, files, enableOcr = false) => {
-  const formData = new FormData();
-  files.forEach(file => formData.append('files', file));
-  formData.append('workspace', workspace);
-  formData.append('enable_ocr', enableOcr);
-  
-  return api.post('/api/documents/upload', formData, {
+export const getDocuments = (workspace) => api.get(`/documents/${workspace}/list`);
+export const uploadDocuments = (formData, onProgress) => 
+  api.post('/documents/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: onProgress,
   });
-};
-
-export const processUrls = (workspace, urls) => 
-  api.post('/api/documents/urls', { workspace, urls });
-
-export const getDocuments = (workspace) => 
-  api.get(`/api/documents/${workspace}`);
-
-export const deleteDocument = (workspace, documentId) => 
-  api.delete(`/api/documents/${workspace}/${documentId}`);
+export const addUrls = (workspace, urls, enableOCR = false) => 
+  api.post('/documents/urls', { workspace, urls, enable_ocr: enableOCR });
 
 // Chat
-export const askQuestion = (workspace, question) => 
-  api.post('/api/chat', { workspace, question });
-
-export const getChatHistory = (workspace) => 
-  api.get(`/api/chat/history/${workspace}`);
-
+export const askQuestion = (workspace, question, chatHistory = []) => 
+  api.post('/chat/', {
+    workspace,
+    question,
+    chat_history: chatHistory.map(msg => ({
+      role: msg.role,
+      content: msg.content
+    })),
+    show_sources: true,
+  });
+export const getChatHistory = (workspace) => api.get(`/chat/history/${workspace}`);
 export const saveChatHistory = (workspace, history) => 
-  api.post('/api/chat/history', { workspace, history });
+  api.post(`/chat/history/${workspace}`, { history });
+export const exportChatHistory = (workspace) => 
+  api.get(`/chat/export/${workspace}`, { responseType: 'blob' });
 
 // Analytics
-export const getAnalytics = (workspace) => 
-  api.get(`/api/analytics/${workspace}`);
-
-// Health check
-export const checkHealth = () => api.get('/health');
+export const getAnalytics = (workspace) => api.get(`/analytics/${workspace}`);
 
 export default api;

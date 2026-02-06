@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     
     # Ollama settings
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    MODEL_NAME: str = "llama3.2"
+    MODEL_NAME: str = "qwen2.5:7b"
+    MODEL_TEMPERATURE: float = 0.1  # Low for factual answers, higher (0.7) for creative
     
     # File upload
     MAX_UPLOAD_SIZE: int = 50 * 1024 * 1024  # 50MB
@@ -37,9 +38,9 @@ class Settings(BaseSettings):
     ]
     
     # RAG settings
-    CHUNK_SIZE: int = 1000
-    CHUNK_OVERLAP: int = 200
-    RETRIEVAL_K: int = 4
+    CHUNK_SIZE: int = 800  # Smaller chunks for more precise retrieval
+    CHUNK_OVERLAP: int = 150  # Balanced overlap to maintain context
+    RETRIEVAL_K: int = 5  # Optimal for MMR diversity and quality
     
     # Paths
     WORKSPACE_ROOT: str = "workspaces"

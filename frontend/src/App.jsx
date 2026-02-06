@@ -1,24 +1,25 @@
 import { useState, useEffect } from 'react';
 import Sidebar from './components/Sidebar';
 import ChatWindow from './components/ChatWindow';
-import { getWorkspaces, createWorkspace, getChatHistory } from './services/api';
-import './styles/App.css';
+import { getWorkspaces, createWorkspace, getChatHistory, getDocuments } from './services/api';
 
 function App() {
   const [workspaces, setWorkspaces] = useState([]);
   const [currentWorkspace, setCurrentWorkspace] = useState('');
   const [chatHistory, setChatHistory] = useState([]);
+  const [documents, setDocuments] = useState({});
   const [loading, setLoading] = useState(true);
+  const [showUpload, setShowUpload] = useState(false);
+  const [showUrlInput, setShowUrlInput] = useState(false);
 
-  // Load workspaces on mount
   useEffect(() => {
     loadWorkspaces();
   }, []);
 
-  // Load chat history when workspace changes
   useEffect(() => {
     if (currentWorkspace) {
       loadChatHistory();
+      loadDocuments();
     }
   }, [currentWorkspace]);
 
@@ -28,11 +29,9 @@ function App() {
       const workspaceList = response.data.workspaces || [];
       setWorkspaces(workspaceList);
       
-      // Set first workspace as current if available
       if (workspaceList.length > 0 && !currentWorkspace) {
         setCurrentWorkspace(workspaceList[0]);
       } else if (workspaceList.length === 0) {
-        // Create default workspace if none exist
         await handleCreateWorkspace('Default');
       }
     } catch (error) {
@@ -52,9 +51,21 @@ function App() {
     }
   };
 
-  const handleCreateWorkspace = async (name) => {
+  const loadDocuments = async () => {
     try {
-      await createWorkspace(name);
+      const response = await getDocuments(currentWorkspace);
+      setDocuments(prev => ({
+        ...prev,
+        [currentWorkspace]: response.data.files || []
+      }));
+    } catch (error) {
+      console.error('Failed to load documents:', error);
+    }
+  };
+
+  const handleCreateWorkspace = async (name, description = '') => {
+    try {
+      await createWorkspace(name, description);
       await loadWorkspaces();
       setCurrentWorkspace(name);
       setChatHistory([]);
@@ -74,27 +85,39 @@ function App() {
 
   if (loading) {
     return (
-      <div className="loading-screen">
-        <div className="spinner"></div>
-        <p>Loading AI Study Assistant...</p>
+      <div className="flex items-center justify-center h-screen bg-background-dark">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-slate-400">Loading AI Study Assistant...</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="app">
+    <div className="flex h-screen overflow-hidden">
       <Sidebar
         workspaces={workspaces}
         currentWorkspace={currentWorkspace}
+        documents={documents}
         onSwitchWorkspace={handleSwitchWorkspace}
         onCreateWorkspace={handleCreateWorkspace}
         onRefreshWorkspaces={loadWorkspaces}
+        onShowUpload={() => setShowUpload(true)}
+        onShowUrlInput={() => setShowUrlInput(true)}
       />
       <ChatWindow
         workspace={currentWorkspace}
         chatHistory={chatHistory}
+        documents={documents[currentWorkspace] || []}
         onNewMessage={handleNewMessage}
         onClearHistory={() => setChatHistory([])}
+        showUpload={showUpload}
+        onShowUpload={() => setShowUpload(true)}
+        onCloseUpload={() => setShowUpload(false)}
+        showUrlInput={showUrlInput}
+        onCloseUrlInput={() => setShowUrlInput(false)}
+        onDocumentsUpdated={loadDocuments}
       />
     </div>
   );
